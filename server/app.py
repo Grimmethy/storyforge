@@ -4,7 +4,7 @@ Story -> ordered shots with a consistent cast and setting, rendered through Prom
 
 This is a scaffold in the house style (compare adforge/scriptforge/characterforge): a thin Flask app that
 serves the static web UI in web/, a health route, a config route describing the planned contract, and the
-backlog from Docs/BACKLOG.md. The planned /api/* routes return 501 until they are built. Binds 127.0.0.1 only
+backlog from Docs/BACKLOG.md. Binds 127.0.0.1 only
 and is embedded as an <iframe> in the agent-manager dashboard (Forges group).
 """
 
@@ -41,21 +41,12 @@ INFO = {
         "Writes into the user's SecondBrain vault; must only write under StoryImages/."
     ],
     "routes": [
-        {
-            "method": "POST",
-            "path": "/api/story",
-            "desc": "story outline + cast -> shot sequence"
-        },
-        {
-            "method": "POST",
-            "path": "/api/story/<id>/render",
-            "desc": "render every shot through PromptForge"
-        },
-        {
-            "method": "GET",
-            "path": "/api/stories",
-            "desc": "story selector data"
-        }
+        {"method": "GET", "path": "/api/stories", "desc": "story selector data (POST saves a story, validated)"},
+        {"method": "GET", "path": "/api/stories/<id>", "desc": "the story definition (roles, casts, loop, acts)"},
+        {"method": "GET", "path": "/api/stories/<id>/shots?cast=", "desc": "the expanded shot list for one cast, with review status"},
+        {"method": "POST", "path": "/api/stories/<id>/render", "desc": "render shots through PromptForge, one at a time -> {job_id}"},
+        {"method": "GET", "path": "/api/jobs/<id>", "desc": "render job progress"},
+        {"method": "POST", "path": "/api/stories/<id>/shots/<cast>/<shot>/approve|reject|reset", "desc": "human review gate"},
     ]
 }
 
