@@ -12,24 +12,15 @@ class StubTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.get_json()["app"], "storyforge")
 
-    def test_config_lists_planned_contract(self):
+    def test_config_lists_the_contract(self):
         j = self.c.get("/api/storyforge/config").get_json()
-        self.assertTrue(j["stub"])
+        self.assertFalse(j["stub"])
         self.assertGreaterEqual(len(j["routes"]), 1)
 
     def test_backlog_parsed(self):
         sections = {s["section"]: s["items"] for s in self.c.get("/api/backlog").get_json()}
         self.assertTrue(sections["Next build"])
         self.assertTrue(all(i["done"] for i in sections["Done"]))
-
-    def test_planned_routes_return_501_not_html(self):
-        for rule in forge.app.url_map.iter_rules():
-            if rule.rule.startswith("/api/") and rule.endpoint.startswith("r"):
-                path = rule.rule.replace("<job_id>", "x")
-                method = "POST" if "POST" in rule.methods else "GET"
-                r = self.c.open(path, method=method)
-                self.assertEqual(r.status_code, 501, path)
-                self.assertEqual(r.get_json()["error"], "not built yet")
 
     def test_unknown_api_is_404_json(self):
         r = self.c.get("/api/nope")

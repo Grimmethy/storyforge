@@ -1,4 +1,4 @@
-"""StoryForge -- Flask backend (STUB).
+"""StoryForge -- Flask backend.
 
 Story -> ordered shots with a consistent cast and setting, rendered through PromptForge.
 
@@ -11,7 +11,13 @@ and is embedded as an <iframe> in the agent-manager dashboard (Forges group).
 import os
 import re
 
-from flask import Flask, jsonify, send_from_directory
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from flask import Flask, jsonify, request, send_file, send_from_directory  # noqa: E402
+
+from core import render, stories, story as model  # noqa: E402
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(_HERE)
@@ -96,12 +102,12 @@ def static_files(path):
 
 @app.route("/api/health")
 def health():
-    return jsonify({"ok": True, "app": "storyforge", "stub": True})
+    return jsonify({"ok": True, "app": "storyforge", "stub": False})
 
 
 @app.route("/api/storyforge/config")
 def config():
-    return jsonify({**INFO, "url": os.environ.get("STORYFORGE_URL", "http://localhost:%d" % PORT), "stub": True})
+    return jsonify({**INFO, "url": os.environ.get("STORYFORGE_URL", "http://localhost:%d" % PORT), "stub": False})
 
 
 @app.route("/api/backlog")
@@ -109,13 +115,106 @@ def backlog():
     return jsonify(read_backlog())
 
 
-def _not_built(*_a, **_k):
-    return jsonify({"error": "not built yet", "app": "storyforge", "see": "Docs/PRODUCT_SPEC.md"}), 501
+def _story_or_404(sid):
+    try:
+        s = stories.load(sid)
+    except model.StoryError as e:
+        return None, (jsonify({"error": str(e)}), 400)
+    return (s, None) if s else (None, (jsonify({"error": "unknown story"}), 404))
 
 
-app.add_url_rule("/api/story", endpoint="r0", view_func=_not_built, methods=["POST"])
-app.add_url_rule("/api/story/<job_id>/render", endpoint="r1", view_func=_not_built, methods=["POST"])
-app.add_url_rule("/api/stories", endpoint="r2", view_func=_not_built, methods=["GET"])
+def _shots(story, cast):
+    """Expanded shots joined with their review state and image availability."""
+    shots = model.expand(story, cast)
+    st = render.load_state(story["id"], cast)
+    for sh in shots:
+        sh["status"] = (st.get(sh["id"]) or {}).get("status") or "pending"
+        sh["note"] = (st.get(sh["id"]) or {}).get("note") or ""
+        sh["image"] = os.path.isfile(render.image_path(story["id"], cast, sh["id"]))
+    return shots
+
+
+@app.route("/api/stories", methods=["GET", "POST"])
+def stories_route():
+    if request.method == "GET":
+        return jsonify(stories.list_all())
+    try:
+        return jsonify({"id": stories.save(request.get_json(silent=True) or {})})
+    except model.StoryError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/api/stories/<sid>")
+def story_get(sid):
+    s, err = _story_or_404(sid)
+    return err or jsonify(s)
+
+
+@app.route("/api/stories/<sid>/shots")
+def story_shots(sid):
+    s, err = _story_or_404(sid)
+    if err:
+        return err
+    cast = request.args.get("cast") or next(iter(s["casts"]))
+    try:
+        shots = _shots(s, cast)
+    except model.StoryError as e:
+        return jsonify({"error": str(e)}), 400
+    counts = {}
+    for sh in shots:
+        counts[sh["status"]] = counts.get(sh["status"], 0) + 1
+    return jsonify({"story": sid, "cast": cast, "shots": shots, "total_duration_s": model.total_duration(shots), "counts": counts})
+
+
+@app.route("/api/stories/<sid>/render", methods=["POST"])
+def story_render(sid):
+    """{cast, shots?: [ids], redo?: bool} -> {job_id, queued}. Without `shots`, every shot; without
+    `redo`, shots that already have a render are skipped."""
+    s, err = _story_or_404(sid)
+    if err:
+        return err
+    b = request.get_json(silent=True) or {}
+    try:
+        shots = model.expand(s, b.get("cast") or next(iter(s["casts"])))
+    except model.StoryError as e:
+        return jsonify({"error": str(e)}), 400
+    if b.get("shots"):
+        unknown = [x for x in b["shots"] if x not in {sh["id"] for sh in shots}]
+        if unknown:
+            return jsonify({"error": "unknown shot(s): " + ", ".join(unknown)}), 400
+        shots = [sh for sh in shots if sh["id"] in b["shots"]]
+    if not shots:
+        return jsonify({"error": "nothing to render"}), 400
+    jid = render.start_render(s, shots, only_missing=not b.get("redo"))
+    return jsonify({"job_id": jid, "queued": render.job(jid)["queued"]})
+
+
+@app.route("/api/jobs/<jid>")
+def job_get(jid):
+    j = render.job(jid)
+    return (jsonify(j), 200) if j else (jsonify({"error": "unknown job"}), 404)
+
+
+@app.route("/api/stories/<sid>/shots/<cast>/<shot>/image")
+def shot_image(sid, cast, shot):
+    if not all(model.SLUG_RE.match(x) for x in (sid, cast, shot)):
+        return jsonify({"error": "bad path"}), 400
+    p = render.image_path(sid, cast, shot)
+    if not os.path.isfile(p):
+        return jsonify({"error": "not rendered"}), 404
+    return send_file(p, mimetype="image/png")
+
+
+@app.route("/api/stories/<sid>/shots/<cast>/<shot>/<action>", methods=["POST"])
+def shot_review(sid, cast, shot, action):
+    """approve | reject | reset (back to `rendered`); optional {note}. Only a human calls this."""
+    status = {"approve": "approved", "reject": "rejected", "reset": "rendered"}.get(action)
+    if not status or not all(model.SLUG_RE.match(x) for x in (sid, cast, shot)):
+        return jsonify({"error": "bad request"}), 400
+    try:
+        return jsonify(render.set_status(sid, cast, shot, status, (request.get_json(silent=True) or {}).get("note")))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 409
 
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=PORT, threaded=True)

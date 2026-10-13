@@ -1,0 +1,185 @@
+"""Story and shot data model.
+
+A STORY is authored once against ROLES (peasant_a, overseer, bourgeois...), never against named
+characters, and is rendered once per CAST (goat, human...): `expand(story, cast)` binds every role
+to a CharacterForge character (`<archetype>_<form>`, or an explicit binding) and returns the
+ordered SHOT list with every character condition resolved.
+
+    {
+      "id": "enough", "title": "...",
+      "roles":   {"peasant_a": {"archetype": "Peasant_A", "label": "Peasant A"}, ...},
+      "casts":   {"goat": {"form": "goat", "bindings": {}}, "human": {"form": "human"}},
+      "ladder":  ["hopeful", "tired", ...],          # condition ids, mildest first (CharacterForge's)
+      "style":   {"style": "watercolor", "model": ..., "cfg": 4.5, "negative": ..., "width": .., "height": ..},
+      "locations": {"quarry": "stone quarry at dawn", ...},
+      "loop":    {"days": 7, "ramp": {"from": "hopeful", "to": "bruised"},
+                  "beats": [{"id": "bell", "location": "village", "action": "...", "roles": ["peasant_a"],
+                             "duration_s": 3, "camera": "wide shot"}, ...],
+                  "day_plan": {"5": {"beats": ["bell", "labour"], "duration_scale": 0.6}}},
+      "acts":    [{"id": "break", "shots": [{"id": "torch", "roles": {"peasant_a": "resolved"}, ...}]}]
+    }
+
+The LOOP repeats every beat each day with a SEED fixed per beat, so the composition repeats and
+only the character's condition (a linear ramp over the ladder) changes: the story's point. A
+`day_plan` entry can drop beats or scale durations for a day (the accelerating montage). ACT shots
+are written out explicitly and name each role's condition.
+
+PromptForge renders at most TWO characters per image, so a shot may have at most two roles.
+"""
+
+import hashlib
+import re
+
+MAX_ROLES_PER_SHOT = 2
+NO_CONDITION = "none"  # a role that has no condition ladder (the overseer): render the base look
+DEFAULT_LADDER = ["hopeful", "tired", "hollow", "bruised", "gaunt", "resolved"]
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+class StoryError(ValueError):
+    pass
+
+
+def slugify(text):
+    return re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")[:60]
+
+
+def validate(story):
+    """Raise StoryError on the first structural problem; returns the story unchanged."""
+    if not isinstance(story, dict):
+        raise StoryError("story must be an object")
+    if not SLUG_RE.match(str(story.get("id") or "")):
+        raise StoryError("story id must be lowercase letters, digits, - or _")
+    roles = story.get("roles") or {}
+    if not roles or not all(isinstance(v, dict) and v.get("archetype") for v in roles.values()):
+        raise StoryError("roles must map each role id to {archetype}")
+    casts = story.get("casts") or {}
+    if not casts or not all(isinstance(v, dict) and v.get("form") for v in casts.values()):
+        raise StoryError("casts must map each cast id to {form}")
+    ladder = story.get("ladder") or DEFAULT_LADDER
+    seen = set()
+
+    def check_shot(where, shot):
+        sid = str(shot.get("id") or "")
+        if not SLUG_RE.match(sid):
+            raise StoryError("%s: shot id %r is not a valid slug" % (where, sid))
+        rs = shot.get("roles")
+        names = list(rs.keys()) if isinstance(rs, dict) else list(rs or [])
+        if rs is None:
+            raise StoryError("%s/%s: roles is required (use [] for a scene-only shot)" % (where, sid))
+        if len(names) > MAX_ROLES_PER_SHOT:
+            raise StoryError("%s/%s: %d roles, PromptForge renders at most %d characters per image" % (where, sid, len(names), MAX_ROLES_PER_SHOT))
+        for r in names:
+            if r not in roles:
+                raise StoryError("%s/%s: unknown role %r" % (where, sid, r))
+        if isinstance(rs, dict):
+            for r, cond in rs.items():
+                if cond and cond != NO_CONDITION and cond not in ladder:
+                    raise StoryError("%s/%s: condition %r is not in the ladder" % (where, sid, cond))
+        if shot.get("location") and shot["location"] not in (story.get("locations") or {}):
+            raise StoryError("%s/%s: unknown location %r" % (where, sid, shot["location"]))
+
+    loop = story.get("loop")
+    if loop:
+        days = int(loop.get("days") or 0)
+        if days < 1:
+            raise StoryError("loop.days must be at least 1")
+        ramp = loop.get("ramp") or {}
+        for end in ("from", "to"):
+            if ramp.get(end) and ramp[end] not in ladder:
+                raise StoryError("loop.ramp.%s %r is not in the ladder" % (end, ramp[end]))
+        beat_ids = []
+        for b in loop.get("beats") or []:
+            check_shot("loop", b)
+            beat_ids.append(b["id"])
+        if len(set(beat_ids)) != len(beat_ids):
+            raise StoryError("loop beat ids must be unique")
+        for day, plan in (loop.get("day_plan") or {}).items():
+            if not str(day).isdigit() or not 1 <= int(day) <= days:
+                raise StoryError("day_plan key %r is not a day of the loop" % day)
+            for b in plan.get("beats") or []:
+                if b not in beat_ids:
+                    raise StoryError("day_plan %s: unknown beat %r" % (day, b))
+    for act in story.get("acts") or []:
+        if not SLUG_RE.match(str(act.get("id") or "")):
+            raise StoryError("act id %r is not a valid slug" % act.get("id"))
+        for s in act.get("shots") or []:
+            check_shot("act " + act["id"], s)
+    return story
+
+
+def _seed(story_id, shot_id):
+    """Stable per shot, never per day: the same beat keeps the same composition every day."""
+    return int(hashlib.sha1(("%s:%s" % (story_id, shot_id)).encode()).hexdigest()[:8], 16) % (2 ** 31)
+
+
+def character_for(story, cast_id, role):
+    """CharacterForge slug a role is bound to in a cast: explicit binding, else <archetype>_<form>."""
+    cast = story["casts"][cast_id]
+    explicit = (cast.get("bindings") or {}).get(role)
+    if explicit:
+        return explicit
+    return slugify_char("%s %s" % (story["roles"][role]["archetype"], cast["form"]))
+
+
+def slugify_char(text):
+    """CharacterForge's own slug rule (case kept): runs of non-alphanumerics become one underscore."""
+    return re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_")[:60]
+
+
+def ramp_condition(ladder, ramp, day, days):
+    """Ladder rung for `day` of `days`: a linear ramp from ramp.from to ramp.to (day 1 = from)."""
+    a = ladder.index(ramp.get("from") or ladder[0])
+    b = ladder.index(ramp.get("to") or ladder[-1])
+    t = 0.0 if days <= 1 else (day - 1) / (days - 1)
+    return ladder[int(round(a + (b - a) * t))]
+
+
+def _shot(story, cast_id, sid, act, day, beat, roles, extra):
+    ladder = story.get("ladder") or DEFAULT_LADDER
+    chars = [{"role": r, "character": character_for(story, cast_id, r), "condition": roles[r] or ""} for r in roles]
+    loc = (story.get("locations") or {}).get(beat.get("location"), "")
+    setting = ", ".join(x for x in (loc, beat.get("action"), beat.get("camera")) if x)
+    return {"id": sid, "act": act, "day": day, "beat": beat["id"], "cast": cast_id, "characters": chars,
+            "setting": setting, "location": beat.get("location") or "", "action": beat.get("action") or "",
+            "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
+            "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
+            "seed": beat.get("seed") if beat.get("seed") is not None else _seed(story["id"], beat["id"]),
+            "logo": beat.get("logo")}
+
+
+def expand(story, cast_id):
+    """Ordered shots of `story` rendered with cast `cast_id` (a list of plain dicts)."""
+    validate(story)
+    if cast_id not in story["casts"]:
+        raise StoryError("unknown cast %r (have: %s)" % (cast_id, ", ".join(story["casts"])))
+    ladder = story.get("ladder") or DEFAULT_LADDER
+    shots = []
+    loop = story.get("loop")
+    if loop:
+        days = int(loop["days"])
+        beats = {b["id"]: b for b in loop.get("beats") or []}
+        for day in range(1, days + 1):
+            plan = (loop.get("day_plan") or {}).get(str(day)) or {}
+            order = plan.get("beats") or list(beats)
+            cond = ramp_condition(ladder, loop.get("ramp") or {}, day, days)
+            for bid in order:
+                b = beats[bid]
+                names = list(b["roles"].keys()) if isinstance(b["roles"], dict) else list(b["roles"])
+                given = b["roles"] if isinstance(b["roles"], dict) else {}
+                roles = {r: ("" if given.get(r) == NO_CONDITION else given.get(r) or cond) for r in names}
+                shots.append(_shot(story, cast_id, "d%02d_%s" % (day, bid), "loop", day, b, roles,
+                                   {"scale": float(plan.get("duration_scale", 1.0))}))
+    for act in story.get("acts") or []:
+        for s in act.get("shots") or []:
+            given = s["roles"] if isinstance(s["roles"], dict) else {r: "" for r in s["roles"]}
+            roles = {r: ("" if c == NO_CONDITION else c) for r, c in given.items()}
+            shots.append(_shot(story, cast_id, "%s_%s" % (act["id"], s["id"]), act["id"], 0, s, roles, {}))
+    ids = [s["id"] for s in shots]
+    if len(set(ids)) != len(ids):
+        raise StoryError("shot ids collide after expansion: %s" % sorted({i for i in ids if ids.count(i) > 1}))
+    return shots
+
+
+def total_duration(shots):
+    return round(sum(s["duration_s"] for s in shots), 2)
