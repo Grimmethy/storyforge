@@ -45,6 +45,7 @@ INFO = {
         {"method": "GET", "path": "/api/stories/<id>", "desc": "the story definition (roles, casts, loop, acts)"},
         {"method": "GET", "path": "/api/stories/<id>/shots?cast=", "desc": "the expanded shot list for one cast, with review status"},
         {"method": "POST", "path": "/api/stories/<id>/render", "desc": "render shots through PromptForge, one at a time -> {job_id}"},
+        {"method": "GET", "path": "/api/stories/<id>/timeline?cast=&include=", "desc": "CutForge timeline of the rendered shots (default approved+rendered)"},
         {"method": "GET", "path": "/api/jobs/<id>", "desc": "render job progress"},
         {"method": "POST", "path": "/api/stories/<id>/shots/<cast>/<shot>/approve|reject|reset", "desc": "human review gate"},
     ]
@@ -155,6 +156,26 @@ def story_shots(sid):
     for sh in shots:
         counts[sh["status"]] = counts.get(sh["status"], 0) + 1
     return jsonify({"story": sid, "cast": cast, "shots": shots, "total_duration_s": model.total_duration(shots), "counts": counts})
+
+
+@app.route("/api/stories/<sid>/timeline")
+def story_timeline(sid):
+    """CutForge timeline of the rendered shots: `include` = comma list of statuses (default
+    approved,rendered, so a first cut does not wait for review; rejected shots are always left out)."""
+    s, err = _story_or_404(sid)
+    if err:
+        return err
+    cast = request.args.get("cast") or next(iter(s["casts"]))
+    include = tuple(x for x in (request.args.get("include") or "approved,rendered").split(",") if x in ("approved", "rendered"))
+    try:
+        shots = model.expand(s, cast)
+    except model.StoryError as e:
+        return jsonify({"error": str(e)}), 400
+    tl = model.timeline_from(s, shots, render.load_state(sid, cast), lambda x: render.image_path(sid, cast, x), include,
+                             preview_base=request.host_url.rstrip("/"))
+    if request.args.get("preset"):
+        tl["preset"] = request.args["preset"]
+    return jsonify(tl)
 
 
 @app.route("/api/stories/<sid>/render", methods=["POST"])

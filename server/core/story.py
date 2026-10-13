@@ -228,3 +228,31 @@ def expand(story, cast_id):
 
 def total_duration(shots):
     return round(sum(s["duration_s"] for s in shots), 2)
+
+
+MOTION_CYCLE = ("zoom_in", "pan_right", "zoom_out", "pan_left")
+
+
+def timeline_from(story, shots, state, image_path, include=("approved", "rendered"), preview_base=""):
+    """CutForge timeline for the shots that have a picture: `state` is the per-shot review state,
+    `image_path(shot_id)` the file on disk. Shots whose status is not in `include` (rejected, or not
+    rendered at all) are listed under `skipped`, never silently dropped. The first shot of each loop day
+    carries its 'DAY n' overlay; camera moves rotate so neighbouring shots do not repeat one."""
+    import os
+    out, skipped, last_day = [], [], None
+    for sh in shots:
+        status = (state.get(sh["id"]) or {}).get("status") or "pending"
+        path = image_path(sh["id"])
+        if status not in include or not os.path.isfile(path):
+            skipped.append({"id": sh["id"], "reason": "no image" if not os.path.isfile(path) else status})
+            continue
+        item = {"id": sh["id"], "image": path, "duration_s": sh["duration_s"], "status": status,
+                "motion": "zoom_in" if sh.get("beat") == "blow" else MOTION_CYCLE[len(out) % len(MOTION_CYCLE)]}
+        if preview_base:
+            item["preview_url"] = "%s/api/stories/%s/shots/%s/%s/image" % (preview_base, story["id"], sh["cast"], sh["id"])
+        if sh.get("overlay") and sh["day"] != last_day:
+            item["overlay"] = {"text": sh["overlay"], "from_s": 0.0, "to_s": min(1.6, sh["duration_s"]), "position": "top_left"}
+        last_day = sh["day"] if sh.get("overlay") else last_day
+        out.append(item)
+    return {"title": story.get("title") or story["id"], "slug": story["id"], "crossfade_s": 0.35, "shots": out, "skipped": skipped,
+            "counts": {s: sum(1 for x in out if x["status"] == s) for s in ("approved", "rendered")}}
