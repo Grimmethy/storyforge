@@ -75,6 +75,11 @@ def _cowering(cx):
 
 
 POSES = {
+    # One person, front-facing, centred: pins a lone sprite to a single body (no companions).
+    "stand": [_standing(0.5)],
+    "cower": [_cowering(0.5)],
+    # standing with one arm raised high (a whip, a torch)
+    "arm_up": [_standing(0.5, l_elb=(0.61, 0.20), l_wri=(0.65, 0.08))],
     # A (left) stands over B (right) with an arm raised high, B crouched shielding their head.
     "whip_over_cower": [_standing(0.30, l_elb=(0.41, 0.20), l_wri=(0.47, 0.08), r_elb=(0.245, 0.37), r_wri=(0.25, 0.49)),
                         _cowering(0.70)],

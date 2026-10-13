@@ -20,7 +20,8 @@ async function loadStories() {
 }
 async function pickStory() {
   STORY = await api('/api/stories/' + $('story').value);
-  $('cast').innerHTML = Object.keys(STORY.casts).map(c => `<option value="${esc(c)}">cast: ${esc(c)}</option>`).join('');
+  $('cast').innerHTML = Object.keys(STORY.casts).flatMap(c => [[c, `cast: ${c}`], [c + '-layered', `cast: ${c} (layered)`]])
+    .map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
   await refresh();
 }
 async function refresh() {

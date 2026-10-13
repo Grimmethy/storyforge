@@ -19,7 +19,7 @@ import time
 import urllib.request
 import uuid
 
-from . import poses
+from . import layers, poses
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.environ.get("STORYFORGE_OUT") or os.path.join(ROOT, "StoryImages")
@@ -128,9 +128,8 @@ def _sidecar(story, shot, spec, result):
                 (result.get("prompt_used") or {}).get("negative", "")))
 
 
-def render_shot(story, shot):
-    """Render one shot synchronously; returns the sidecar path. Raises RuntimeError on failure."""
-    spec = spec_for(story, shot)
+def pf_generate(spec):
+    """One PromptForge generation, synchronously: (png bytes, PromptForge result). Raises RuntimeError."""
     j = _post("/api/generate", spec)
     pid = j.get("job_id") or j.get("id")
     if not pid:
@@ -145,18 +144,86 @@ def render_shot(story, shot):
     name = (r.get("images") or [None])[0]
     if not name:
         raise RuntimeError("PromptForge returned no image")
+    r["gallery_file"] = name
+    return _get(PF_URL, "/api/image/" + name), r
+
+
+def _record(story, shot, png, sidecar_text, seed, gallery_file):
     d = cast_dir(story["id"], shot["cast"])
     os.makedirs(d, exist_ok=True)
     with open(image_path(story["id"], shot["cast"], shot["id"]), "wb") as fh:
-        fh.write(_get(PF_URL, "/api/image/" + name))
+        fh.write(png)
     sidecar = os.path.join(d, shot["id"] + ".md")
     with open(sidecar, "w", encoding="utf-8") as fh:
-        fh.write(_sidecar(story, shot, spec, r))
+        fh.write(sidecar_text)
     with _state_lock:
         st = load_state(story["id"], shot["cast"])
-        st[shot["id"]] = {"status": "rendered", "updated": int(time.time()), "seed": spec["seed"], "gallery_file": name}
+        st[shot["id"]] = {"status": "rendered", "updated": int(time.time()), "seed": seed, "gallery_file": gallery_file}
         _save_state(story["id"], shot["cast"], st)
     return sidecar
+
+
+def render_shot(story, shot):
+    """Render one shot synchronously; returns the sidecar path. Raises RuntimeError on failure."""
+    if shot.get("layered"):
+        return render_layered(story, shot)
+    spec = spec_for(story, shot)
+    png, r = pf_generate(spec)
+    return _record(story, shot, png, _sidecar(story, shot, spec, r), spec["seed"], r["gallery_file"])
+
+
+def _cached_layer(path, make):
+    """Layer files are the cache: reuse one if it exists, else build and write it."""
+    if os.path.isfile(path):
+        return layers.Image.open(path)
+    img = make()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    img.save(path)
+    return img
+
+
+def render_layered(story, shot, outfit_lookup=_outfit):
+    """Backdrop (cached per location) + one cut-out sprite per character, composited."""
+    base = spec_for(story, dict(shot, pose=""), outfit_lookup)
+    ld = layers.layers_dir(OUT, story["id"])
+    notes = []
+
+    bg_seed = _stable_seed(story["id"], "bg:" + (shot["location"] or shot["id"]))
+    bg_spec = layers.build_bg_spec(story, shot, bg_seed, base)
+
+    def make_bg():
+        png, r = pf_generate(bg_spec)
+        notes.append("backdrop: " + (r.get("prompt_used") or {}).get("positive", ""))
+        return layers.trim_margin(layers.load_image(png).convert("RGB"))
+    bg = _cached_layer(os.path.join(ld, "bg_%s_%s.png" % (shot["location"] or shot["id"], layers._h(bg_spec["setting"], bg_seed, "v2"))), make_bg)
+
+    sprites = []
+    parts = shot.get("parts") or {}
+    for c in shot["characters"]:
+        char = base["characters"][len(sprites)]
+        text = parts.get(c["role"]) or shot["action"]
+        seed = _stable_seed(story["id"], "%s:%s" % (shot["id"], c["role"]))
+        spec = layers.build_sprite_spec(story, shot, char, text, seed, base, (shot.get("part_poses") or {}).get(c["role"], "stand"))
+
+        def make_sprite(spec=spec, role=c["role"]):
+            png, r = pf_generate(spec)
+            notes.append("%s: %s" % (role, (r.get("prompt_used") or {}).get("positive", "")))
+            return layers.crop_to_content(layers.keep_main_figure(layers.cut_out(layers.load_image(png))))
+        sprites.append(_cached_layer(os.path.join(ld, "%s_%s_%s.png" % (shot["id"], c["role"], layers.sprite_key(spec))), make_sprite))
+
+    frame = layers.composite(bg, sprites, layers.placements(shot))
+    buf = layers.io.BytesIO()
+    frame.save(buf, "PNG")
+    links = ", ".join("[[%s]]" % c["character"].replace("_", " ") for c in shot["characters"]) or "(scene only)"
+    side = ("---\n" + json.dumps({"story": story["id"], "cast": shot["cast"], "shot": shot["id"], "day": shot["day"], "beat": shot["beat"],
+                                  "mode": "layered", "layout": layers.placements(shot), "characters": shot["characters"]}, indent=2)
+            + "\n---\n# %s\n\nCharacters: %s\n\n## Layers\n\n%s\n" % (shot["id"], links, "\n\n".join(notes) or "(all layers cached)"))
+    return _record(story, shot, buf.getvalue(), side, base["seed"], "")
+
+
+def _stable_seed(story_id, key):
+    import hashlib
+    return int(hashlib.sha1(("%s:%s" % (story_id, key)).encode()).hexdigest()[:8], 16) % (2 ** 31)
 
 
 def start_render(story, shots, only_missing=True):

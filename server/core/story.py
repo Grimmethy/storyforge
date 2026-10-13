@@ -81,6 +81,10 @@ def validate(story):
             for r, cond in rs.items():
                 if cond and cond != NO_CONDITION and cond not in ladder:
                     raise StoryError("%s/%s: condition %r is not in the ladder" % (where, sid, cond))
+        for key in ("parts", "layout", "part_poses"):
+            for r in shot.get(key) or {}:
+                if r not in names:
+                    raise StoryError("%s/%s: %s names role %r that is not in the shot" % (where, sid, key, r))
         pose = shot.get("pose")
         if pose:
             if pose not in poses.POSES:
@@ -161,12 +165,31 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
             "seed": seed,
             "logo": beat.get("logo"), "pose": beat.get("pose") or "",
+            "parts": beat.get("parts") or {}, "layout": beat.get("layout") or {}, "part_poses": beat.get("part_poses") or {},
             **{k: beat[k] for k in ("cn_strength", "cn_end") if k in beat}}
+
+
+LAYERED_SUFFIX = "-layered"
+
+
+def split_cast(story, cast_id):
+    """`goat` -> ("goat", False); `goat-layered` -> ("goat", True): the same cast drawn as layers."""
+    if cast_id.endswith(LAYERED_SUFFIX) and cast_id not in story["casts"]:
+        return cast_id[:-len(LAYERED_SUFFIX)], True
+    return cast_id, False
+
+
+def layerable(shot):
+    """Layers can draw a shot when every character has its own action (one character always does)."""
+    roles = [c["role"] for c in shot["characters"]]
+    return len(roles) <= 1 or all(r in (shot.get("parts") or {}) for r in roles)
 
 
 def expand(story, cast_id):
     """Ordered shots of `story` rendered with cast `cast_id` (a list of plain dicts)."""
     validate(story)
+    full_id = cast_id
+    cast_id, layered = split_cast(story, cast_id)
     if cast_id not in story["casts"]:
         raise StoryError("unknown cast %r (have: %s)" % (cast_id, ", ".join(story["casts"])))
     ladder = story.get("ladder") or DEFAULT_LADDER
@@ -194,6 +217,9 @@ def expand(story, cast_id):
             given = s["roles"] if isinstance(s["roles"], dict) else {r: "" for r in s["roles"]}
             roles = {r: ("" if c == NO_CONDITION else c) for r, c in given.items()}
             shots.append(_shot(story, cast_id, "%s_%s" % (act["id"], s["id"]), act["id"], 0, s, roles, {}))
+    for sh in shots:
+        sh["cast"] = full_id
+        sh["layered"] = layered and layerable(sh)
     ids = [s["id"] for s in shots]
     if len(set(ids)) != len(ids):
         raise StoryError("shot ids collide after expansion: %s" % sorted({i for i in ids if ids.count(i) > 1}))
