@@ -19,6 +19,8 @@ import time
 import urllib.request
 import uuid
 
+from . import poses
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.environ.get("STORYFORGE_OUT") or os.path.join(ROOT, "StoryImages")
 PF_URL = (os.environ.get("PROMPTFORGE_URL") or "http://localhost:7430").rstrip("/")
@@ -102,6 +104,12 @@ def spec_for(story, shot, outfit_lookup=_outfit):
             "width": st.get("width", 1344), "height": st.get("height", 768)}
     if st.get("model"):
         spec["model"] = st["model"]
+    if shot.get("pose"):
+        # ControlNet guidance: where each person stands (A left, B right = the shot's role order)
+        spec["skeleton"] = {"people": poses.people(shot["pose"])}
+        # per-shot override, then the story's style, then PromptForge's defaults
+        spec["cn_strength"] = shot.get("cn_strength", st.get("cn_strength", 0.9))
+        spec["cn_end"] = shot.get("cn_end", st.get("cn_end", 0.8))
     return spec
 
 

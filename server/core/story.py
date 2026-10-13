@@ -24,11 +24,16 @@ only the character's condition (a linear ramp over the ladder) changes: the stor
 `day_plan` entry can drop beats or scale durations for a day (the accelerating montage). ACT shots
 are written out explicitly and name each role's condition.
 
-PromptForge renders at most TWO characters per image, so a shot may have at most two roles.
+PromptForge renders at most TWO characters per image, so a shot may have at most two roles. A
+two-role shot should name a `pose` (core/poses.py): without a skeleton PromptForge's regional
+mode lets the two figures fuse into one. People in a pose are listed left to right, so the first
+role of the shot is person A (left) and the second is person B (right).
 """
 
 import hashlib
 import re
+
+from . import poses
 
 MAX_ROLES_PER_SHOT = 2
 NO_CONDITION = "none"  # a role that has no condition ladder (the overseer): render the base look
@@ -76,6 +81,12 @@ def validate(story):
             for r, cond in rs.items():
                 if cond and cond != NO_CONDITION and cond not in ladder:
                     raise StoryError("%s/%s: condition %r is not in the ladder" % (where, sid, cond))
+        pose = shot.get("pose")
+        if pose:
+            if pose not in poses.POSES:
+                raise StoryError("%s/%s: unknown pose %r (have: %s)" % (where, sid, pose, ", ".join(poses.names())))
+            if poses.count(pose) != len(names):
+                raise StoryError("%s/%s: pose %r has %d people but the shot has %d roles" % (where, sid, pose, poses.count(pose), len(names)))
         if shot.get("location") and shot["location"] not in (story.get("locations") or {}):
             raise StoryError("%s/%s: unknown location %r" % (where, sid, shot["location"]))
 
@@ -145,7 +156,8 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
             "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
             "seed": beat.get("seed") if beat.get("seed") is not None else _seed(story["id"], beat["id"]),
-            "logo": beat.get("logo")}
+            "logo": beat.get("logo"), "pose": beat.get("pose") or "",
+            **{k: beat[k] for k in ("cn_strength", "cn_end") if k in beat}}
 
 
 def expand(story, cast_id):
