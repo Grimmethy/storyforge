@@ -102,6 +102,11 @@ def spec_for(story, shot, outfit_lookup=_outfit):
             "theme": "none", "style": st.get("style", "none"), "setting": shot["setting"], "seed": int(shot["seed"]),
             "batch": 1, "cfg": st.get("cfg", 4.5), "negative": st.get("negative", ""),
             "width": st.get("width", 1344), "height": st.get("height", 768)}
+    if len(shot["characters"]) == 1 and not shot.get("extras"):
+        # a lone character stays alone: models like to add a companion animal or a child
+        spec["negative"] = ", ".join(x for x in (spec["negative"], "multiple people, extra characters, "
+                                                 "(animal on all fours:1.2), pet, companion animal, background figures") if x)
+        spec["setting"] = spec["setting"] + ", solo, (only one character in the scene:1.2)"
     if st.get("model"):
         spec["model"] = st["model"]
     if shot.get("pose"):
