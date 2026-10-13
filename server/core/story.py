@@ -150,12 +150,16 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
     ladder = story.get("ladder") or DEFAULT_LADDER
     chars = [{"role": r, "character": character_for(story, cast_id, r), "condition": roles[r] or ""} for r in roles]
     loc = (story.get("locations") or {}).get(beat.get("location"), "")
-    setting = ", ".join(x for x in (loc, beat.get("action"), beat.get("camera")) if x)
+    setting = ", ".join(x for x in (loc, beat.get("action"), beat.get("camera"),
+                                    "slightly more worn and weary than the day before" if extra.get("repeat") else "") if x)
+    seed = beat.get("seed") if beat.get("seed") is not None else _seed(story["id"], beat["id"])
+    if extra.get("repeat"):
+        seed = _seed(story["id"], "%s:day%d" % (beat["id"], extra["day"]))
     return {"id": sid, "act": act, "day": day, "beat": beat["id"], "cast": cast_id, "characters": chars,
             "setting": setting, "location": beat.get("location") or "", "action": beat.get("action") or "",
             "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
-            "seed": beat.get("seed") if beat.get("seed") is not None else _seed(story["id"], beat["id"]),
+            "seed": seed,
             "logo": beat.get("logo"), "pose": beat.get("pose") or "",
             **{k: beat[k] for k in ("cn_strength", "cn_end") if k in beat}}
 
@@ -175,13 +179,16 @@ def expand(story, cast_id):
             plan = (loop.get("day_plan") or {}).get(str(day)) or {}
             order = plan.get("beats") or list(beats)
             cond = ramp_condition(ladder, loop.get("ramp") or {}, day, days)
+            # more days than rungs: a repeated rung gets its own seed and a "slightly worse" cue,
+            # so consecutive days never render the same picture.
+            repeat = day > 1 and cond == ramp_condition(ladder, loop.get("ramp") or {}, day - 1, days)
             for bid in order:
                 b = beats[bid]
                 names = list(b["roles"].keys()) if isinstance(b["roles"], dict) else list(b["roles"])
                 given = b["roles"] if isinstance(b["roles"], dict) else {}
                 roles = {r: ("" if given.get(r) == NO_CONDITION else given.get(r) or cond) for r in names}
                 shots.append(_shot(story, cast_id, "d%02d_%s" % (day, bid), "loop", day, b, roles,
-                                   {"scale": float(plan.get("duration_scale", 1.0))}))
+                                   {"scale": float(plan.get("duration_scale", 1.0)), "repeat": repeat, "day": day}))
     for act in story.get("acts") or []:
         for s in act.get("shots") or []:
             given = s["roles"] if isinstance(s["roles"], dict) else {r: "" for r in s["roles"]}
