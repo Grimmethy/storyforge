@@ -45,15 +45,21 @@ def _standing(cx, scale=1.0, **over):
     return p
 
 
-def _seated(cx):
-    """Seated at a table, facing the camera: a SHORT torso (the legs are hidden behind the table),
-    forearms resting forward on the table, hips only a little above the knees."""
-    nose = (cx, 0.34)
-    p = {"nose": nose, "neck": (cx, 0.44), "r_sho": (cx - 0.055, 0.45), "r_elb": (cx - 0.075, 0.56), "r_wri": (cx - 0.035, 0.63),
-         "l_sho": (cx + 0.055, 0.45), "l_elb": (cx + 0.075, 0.56), "l_wri": (cx + 0.035, 0.63),
-         "r_hip": (cx - 0.04, 0.68), "r_knee": (cx - 0.06, 0.76), "r_ank": (cx - 0.055, 0.91),
-         "l_hip": (cx + 0.04, 0.68), "l_knee": (cx + 0.06, 0.76), "l_ank": (cx + 0.055, 0.91)}
-    p.update(_face(nose))
+def _seated_profile(cx, facing):
+    """Seated in profile at a table, facing right (facing=+1) or left (-1): upright torso, thigh
+    forward, shin down, near forearm reaching toward the middle of the table. A front-on seated
+    skeleton is indistinguishable from a standing one to ControlNet; the side view is not."""
+    f = facing
+    x = lambda dx: cx + f * dx  # noqa: E731  (offset along the facing direction)
+    nose = (x(0.040), 0.30)
+    p = {"nose": nose, "neck": (x(0.0), 0.38),
+         "r_sho": (x(-0.012), 0.40), "l_sho": (x(0.012), 0.40),
+         "r_elb": (x(0.020), 0.52), "l_elb": (x(0.055), 0.50),
+         "r_wri": (x(0.075), 0.58), "l_wri": (x(0.115), 0.58),
+         "r_hip": (x(-0.020), 0.65), "l_hip": (x(0.005), 0.65),
+         "r_knee": (x(0.095), 0.67), "l_knee": (x(0.115), 0.67),
+         "r_ank": (x(0.100), 0.88), "l_ank": (x(0.120), 0.88),
+         "r_eye": (x(0.020), 0.285), "l_eye": (x(0.042), 0.285), "r_ear": (x(-0.010), 0.30), "l_ear": (x(0.000), 0.30)}
     return p
 
 
@@ -74,8 +80,8 @@ POSES = {
                         _cowering(0.70)],
     # Two people side by side, facing the camera.
     "standing_pair": [_standing(0.32), _standing(0.68)],
-    # Two people seated close together at a table (sharing a meal).
-    "seated_pair": [_seated(0.36), _seated(0.64)],
+    # Two people seated facing each other in profile across a small table (sharing a meal).
+    "seated_pair": [_seated_profile(0.30, +1), _seated_profile(0.70, -1)],
 }
 
 
