@@ -109,6 +109,10 @@ def _headbutt_ko():
 
 
 POSES = {
+    # A (left) is down on the ground cowering with both arms over their head; B (right) swings a club down at them from the right
+    # (the mirror of whip_over_cower, so a beating does not repeat the whipping's composition). Role order: [victim, enforcer].
+    "club_beating": [_cowering(0.34),
+                     _standing(0.70, r_elb=(0.58, 0.18), r_wri=(0.48, 0.07))],
     # A (left, the overseer) brings a whip down; B (right, the goat) snaps a hand up and catches it mid-strike: the two wrists meet.
     "whip_catch": [_standing(0.30, l_elb=(0.40, 0.22), l_wri=(0.49, 0.14)),
                    _standing(0.70, r_elb=(0.60, 0.24), r_wri=(0.55, 0.14))],
