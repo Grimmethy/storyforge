@@ -118,6 +118,8 @@ POSES = {
                    _standing(0.70, r_elb=(0.60, 0.24), r_wri=(0.55, 0.14))],
     # A reels backward knocked off their feet while B drives their head into them (the headbutt) and hauls the whip back.
     "headbutt_ko": _headbutt_ko(),
+    # One person standing, front-facing, one hand raised to the face (wiping a snout), the other arm hanging.
+    "wipe_snout": [_standing(0.5, r_elb=(0.435, 0.25), r_wri=(0.485, 0.15))],
     # One person asleep on their side, head left, hands at the chin (the sleep card).
     "lying_side": [_lying_side()],
     # One person, front-facing, centred: pins a lone sprite to a single body (no companions).

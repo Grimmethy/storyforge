@@ -24,6 +24,9 @@ only the character's condition (a linear ramp over the ladder) changes: the stor
 `day_plan` entry can drop beats or scale durations for a day (the accelerating montage). ACT shots
 are written out explicitly and name each role's condition.
 
+An act or a shot may carry `casts` (a list of cast ids): it exists only in those casts' films, so a sequence built for
+the goat cast need not appear in the human one. No `casts` means every cast.
+
 PromptForge renders at most TWO characters per image, so a shot may have at most two roles. A
 two-role shot should name a `pose` (core/poses.py): without a skeleton PromptForge's regional
 mode lets the two figures fuse into one. People in a pose are listed left to right, so the first
@@ -64,6 +67,13 @@ def validate(story):
     ladder = story.get("ladder") or DEFAULT_LADDER
     seen = set()
 
+    def check_casts(where, item):
+        c = item.get("casts")
+        if c is None:
+            return
+        if not isinstance(c, list) or not c or not all(isinstance(x, str) and x in (story.get("casts") or {}) for x in c):
+            raise StoryError("%s: casts must be a non-empty list of cast ids (have: %s)" % (where, ", ".join(story.get("casts") or {})))
+
     def check_shot(where, shot):
         sid = str(shot.get("id") or "")
         if not SLUG_RE.match(sid):
@@ -101,6 +111,7 @@ def validate(story):
                     raise StoryError("%s/%s: scene for cast %r must be a non-empty string (a SceneForge scene id)" % (where, sid, cast_id))
         elif scene is not None:
             raise StoryError("%s/%s: scene must be a string or an object of strings keyed by cast id" % (where, sid))
+        check_casts("%s/%s" % (where, sid), shot)
         if shot.get("location") and shot["location"] not in (story.get("locations") or {}):
             raise StoryError("%s/%s: unknown location %r" % (where, sid, shot["location"]))
 
@@ -128,6 +139,7 @@ def validate(story):
     for act in story.get("acts") or []:
         if not SLUG_RE.match(str(act.get("id") or "")):
             raise StoryError("act id %r is not a valid slug" % act.get("id"))
+        check_casts("act " + act["id"], act)
         for s in act.get("shots") or []:
             check_shot("act " + act["id"], s)
     return story
@@ -225,8 +237,13 @@ def expand(story, cast_id):
                 roles = {r: ("" if given.get(r) == NO_CONDITION else given.get(r) or cond) for r in names}
                 shots.append(_shot(story, cast_id, "d%02d_%s" % (day, bid), "loop", day, b, roles,
                                    {"scale": float(plan.get("duration_scale", 1.0)), "repeat": repeat, "day": day}))
+    in_cast = lambda item: not item.get("casts") or cast_id in item["casts"]  # noqa: E731  (no `casts` = every cast)
     for act in story.get("acts") or []:
+        if not in_cast(act):
+            continue
         for s in act.get("shots") or []:
+            if not in_cast(s):
+                continue
             given = s["roles"] if isinstance(s["roles"], dict) else {r: "" for r in s["roles"]}
             roles = {r: ("" if c == NO_CONDITION else c) for r, c in given.items()}
             shots.append(_shot(story, cast_id, "%s_%s" % (act["id"], s["id"]), act["id"], 0, s, roles, {}))
