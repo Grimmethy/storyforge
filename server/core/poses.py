@@ -74,7 +74,26 @@ def _cowering(cx):
     return p
 
 
+def _lying_side(head_x=0.20, y=0.56):
+    """One person lying on their side across the lower middle of the frame, head left, knees bent,
+    both hands drawn up under the chin (pulling a blanket over themselves). Both shoulders and both
+    hips are listed (one above the other) so ControlNet reads a body on its side, not a standing one."""
+    nose = (head_x, y - 0.06)
+    p = {"nose": nose, "neck": (head_x + 0.09, y - 0.01),
+         "r_sho": (head_x + 0.10, y - 0.09), "l_sho": (head_x + 0.11, y + 0.07),
+         "r_elb": (head_x + 0.19, y + 0.00), "l_elb": (head_x + 0.20, y + 0.11),
+         "r_wri": (head_x + 0.07, y + 0.02), "l_wri": (head_x + 0.08, y + 0.07),
+         "r_hip": (head_x + 0.35, y - 0.05), "l_hip": (head_x + 0.36, y + 0.08),
+         "r_knee": (head_x + 0.50, y - 0.07), "l_knee": (head_x + 0.52, y + 0.06),
+         "r_ank": (head_x + 0.64, y - 0.01), "l_ank": (head_x + 0.66, y + 0.10),
+         "r_eye": (head_x - 0.01, y - 0.09), "l_eye": (head_x - 0.01, y - 0.03),
+         "r_ear": (head_x + 0.04, y - 0.09), "l_ear": (head_x + 0.04, y - 0.01)}
+    return p
+
+
 POSES = {
+    # One person asleep on their side, head left, hands at the chin (the sleep card).
+    "lying_side": [_lying_side()],
     # One person, front-facing, centred: pins a lone sprite to a single body (no companions).
     "stand": [_standing(0.5)],
     "cower": [_cowering(0.5)],
