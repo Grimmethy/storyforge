@@ -12,12 +12,16 @@ OUT is `STORYFORGE_OUT`, else `<repo>/StoryImages` (git-ignored). Shots render O
 explicit approve: `approved` is set only by a human through the API.
 """
 
+import io
 import json
 import os
+import urllib.error
 import threading
 import time
 import urllib.request
 import uuid
+
+from PIL import Image
 
 from . import layers, poses
 
@@ -25,6 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 OUT = os.environ.get("STORYFORGE_OUT") or os.path.join(ROOT, "StoryImages")
 PF_URL = (os.environ.get("PROMPTFORGE_URL") or "http://localhost:7430").rstrip("/")
 CF_URL = (os.environ.get("CHARACTERFORGE_URL") or "http://localhost:7433").rstrip("/")
+SCENEFORGE_URL = (os.environ.get("SCENEFORGE_URL") or "http://localhost:7439").rstrip("/")
 STATES = ("rendered", "approved", "rejected")
 
 _jobs = {}
@@ -163,8 +168,55 @@ def _record(story, shot, png, sidecar_text, seed, gallery_file):
     return sidecar
 
 
+def _export_scene(scene_id):
+    """Fetch one SceneForge scene's export (a PNG). Raises RuntimeError with a clear message."""
+    url = SCENEFORGE_URL + "/api/scenes/%s/export" % scene_id
+    try:
+        with urllib.request.urlopen(url, timeout=60) as r:
+            code, body = r.status, r.read()
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("SceneForge answered %d for scene %r at %s" % (e.code, scene_id, url))
+    except Exception as e:
+        # name the error class, not its text: a connection-refused SceneForge must fail this shot
+        # only, and "refused" in the message would stop the whole job (see start_render).
+        raise RuntimeError("cannot reach SceneForge at %s (%s)" % (url, e.__class__.__name__))
+    if code != 200:
+        raise RuntimeError("SceneForge answered %d for scene %r at %s" % (code, scene_id, url))
+    try:
+        return Image.open(io.BytesIO(body)).convert("RGB")
+    except Exception as e:
+        raise RuntimeError("SceneForge returned something that is not an image for scene %r: %s" % (scene_id, e))
+
+
+def _scene_sidecar(story, shot, original, resized_to):
+    links = ", ".join("[[%s]]" % c["character"].replace("_", " ") for c in shot["characters"]) or "(scene only)"
+    note = ("  (resized from %dx%d to %dx%d)" % (original[0], original[1], resized_to[0], resized_to[1])) if original != resized_to else ""
+    return ("---\n" + json.dumps({"story": story["id"], "cast": shot["cast"], "shot": shot["id"],
+                                   "day": shot["day"], "beat": shot["beat"], "mode": "scene", "characters": shot["characters"]},
+                                  indent=2) + "\n---\n"
+            "# %s\n\nCharacters: %s\n\n## Scene\n\nSceneForge scene: %s\nSource: %s\nSize: %dx%d%s\n"
+            % (shot["id"], links, shot["scene"], SCENEFORGE_URL, resized_to[0], resized_to[1], note))
+
+
+def render_scene(story, shot):
+    """A shot that names a SceneForge scene: export it and save it as the shot's image.
+
+    PromptForge is not called at all. The image is resized to the story's style size when it
+    differs; the sidecar records the scene id and URL in place of a prompt. Raises RuntimeError."""
+    img = _export_scene(shot["scene"])
+    original = img.size
+    w, h = int((story.get("style") or {}).get("width", 1344)), int((story.get("style") or {}).get("height", 768))
+    if original != (w, h):
+        img = img.resize((w, h), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, "PNG")
+    return _record(story, shot, buf.getvalue(), _scene_sidecar(story, shot, original, (w, h)), 0, "")
+
+
 def render_shot(story, shot):
     """Render one shot synchronously; returns the sidecar path. Raises RuntimeError on failure."""
+    if shot.get("scene"):
+        return render_scene(story, shot)
     if shot.get("layered"):
         return render_layered(story, shot)
     spec = spec_for(story, shot)

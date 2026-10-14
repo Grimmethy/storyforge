@@ -91,6 +91,16 @@ def validate(story):
                 raise StoryError("%s/%s: unknown pose %r (have: %s)" % (where, sid, pose, ", ".join(poses.names())))
             if poses.count(pose) != len(names):
                 raise StoryError("%s/%s: pose %r has %d people but the shot has %d roles" % (where, sid, pose, poses.count(pose), len(names)))
+        scene = shot.get("scene")
+        if isinstance(scene, str):
+            if not scene:
+                raise StoryError("%s/%s: scene must be a non-empty string (a SceneForge scene id)" % (where, sid))
+        elif isinstance(scene, dict):
+            for cast_id, value in scene.items():
+                if not isinstance(value, str) or not value:
+                    raise StoryError("%s/%s: scene for cast %r must be a non-empty string (a SceneForge scene id)" % (where, sid, cast_id))
+        elif scene is not None:
+            raise StoryError("%s/%s: scene must be a string or an object of strings keyed by cast id" % (where, sid))
         if shot.get("location") and shot["location"] not in (story.get("locations") or {}):
             raise StoryError("%s/%s: unknown location %r" % (where, sid, shot["location"]))
 
@@ -159,7 +169,10 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
     seed = beat.get("seed") if beat.get("seed") is not None else _seed(story["id"], beat["id"])
     if extra.get("repeat"):
         seed = _seed(story["id"], "%s:day%d" % (beat["id"], extra["day"]))
+    scene = beat.get("scene")
+    scene_id = scene.get(cast_id, "") if isinstance(scene, dict) else (scene if isinstance(scene, str) else "")
     return {"id": sid, "act": act, "day": day, "beat": beat["id"], "cast": cast_id, "characters": chars,
+            "scene": scene_id,
             "setting": setting, "location": beat.get("location") or "", "action": beat.get("action") or "",
             "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
