@@ -164,7 +164,7 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
             "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
             "seed": seed,
-            "logo": beat.get("logo"), "pose": beat.get("pose") or "",
+            "logo": beat.get("logo"), "pose": beat.get("pose") or "", "negative": beat.get("negative") or "",
             "parts": beat.get("parts") or {}, "layout": beat.get("layout") or {}, "part_poses": beat.get("part_poses") or {},
             **{k: beat[k] for k in ("cn_strength", "cn_end") if k in beat}}
 
