@@ -91,7 +91,29 @@ def _lying_side(head_x=0.20, y=0.56):
     return p
 
 
+def _headbutt_ko():
+    """Two people, A (left) reeling back off their feet and B (right) lunging head-first into them, hand dragging a whip.
+    A: torso tilted well back (head behind the hips), one arm flung back, the other grasping at air where the whip was.
+    B: torso pitched forward and low, head down and ahead of the hips, one arm braced forward, the other hauling the whip back."""
+    a = {"nose": (0.22, 0.34), "neck": (0.27, 0.42), "r_sho": (0.24, 0.45), "l_sho": (0.30, 0.40),
+         "r_elb": (0.17, 0.52), "r_wri": (0.12, 0.44), "l_elb": (0.36, 0.34), "l_wri": (0.40, 0.26),
+         "r_hip": (0.34, 0.64), "l_hip": (0.38, 0.60), "r_knee": (0.30, 0.80), "l_knee": (0.40, 0.78),
+         "r_ank": (0.27, 0.94), "l_ank": (0.44, 0.92),
+         "r_eye": (0.205, 0.325), "l_eye": (0.225, 0.325), "r_ear": (0.19, 0.34), "l_ear": (0.25, 0.335)}
+    b = {"nose": (0.36, 0.40), "neck": (0.44, 0.42), "r_sho": (0.43, 0.45), "l_sho": (0.47, 0.40),
+         "r_elb": (0.40, 0.53), "r_wri": (0.35, 0.60), "l_elb": (0.58, 0.40), "l_wri": (0.72, 0.46),
+         "r_hip": (0.60, 0.56), "l_hip": (0.64, 0.53), "r_knee": (0.60, 0.74), "l_knee": (0.72, 0.70),
+         "r_ank": (0.58, 0.92), "l_ank": (0.78, 0.88),
+         "r_eye": (0.345, 0.385), "l_eye": (0.375, 0.38), "r_ear": (0.335, 0.40), "l_ear": (0.405, 0.395)}
+    return [a, b]
+
+
 POSES = {
+    # A (left, the overseer) brings a whip down; B (right, the goat) snaps a hand up and catches it mid-strike: the two wrists meet.
+    "whip_catch": [_standing(0.30, l_elb=(0.40, 0.22), l_wri=(0.49, 0.14)),
+                   _standing(0.70, r_elb=(0.60, 0.24), r_wri=(0.55, 0.14))],
+    # A reels backward knocked off their feet while B drives their head into them (the headbutt) and hauls the whip back.
+    "headbutt_ko": _headbutt_ko(),
     # One person asleep on their side, head left, hands at the chin (the sleep card).
     "lying_side": [_lying_side()],
     # One person, front-facing, centred: pins a lone sprite to a single body (no companions).
