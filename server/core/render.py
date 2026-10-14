@@ -107,6 +107,8 @@ def spec_for(story, shot, outfit_lookup=_outfit):
             "theme": "none", "style": st.get("style", "none"), "setting": shot["setting"], "seed": int(shot["seed"]),
             "batch": 1, "cfg": st.get("cfg", 4.5), "negative": st.get("negative", ""),
             "width": st.get("width", 1344), "height": st.get("height", 768)}
+    if shot.get("negative"):                                  # a beat's own "not this" (e.g. sleep: no wooden box), after the story-wide one
+        spec["negative"] = ", ".join(x for x in (spec["negative"], shot["negative"]) if x)
     if len(shot["characters"]) == 1 and not shot.get("extras"):
         # a lone character stays alone: models like to add a companion animal or a child
         spec["negative"] = ", ".join(x for x in (spec["negative"], "multiple people, extra characters, "
