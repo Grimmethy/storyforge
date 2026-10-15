@@ -118,7 +118,7 @@ def spec_for(story, shot, outfit_lookup=_outfit):
     if model:
         spec["model"] = model
     if str(model or "").startswith("krea2:"):
-        return _krea2_spec(shot, spec)
+        return _krea2_spec(story, shot, spec)
     if shot.get("pose"):
         # ControlNet guidance: where each person stands (A left, B right = the shot's role order)
         spec["skeleton"] = {"people": poses.people(shot["pose"])}
@@ -128,14 +128,19 @@ def spec_for(story, shot, outfit_lookup=_outfit):
     return spec
 
 
-def _krea2_spec(shot, spec):
+def _krea2_spec(story, shot, spec):
     """A shot rendered with Krea 2 Turbo (PromptForge's `krea2:` engine). Krea 2 reads natural language, has no ControlNet and no negative
     prompt (cfg 1, a zeroed negative), so: no skeleton and no SDXL cfg (PromptForge applies the turbo defaults), the scene goes in as a
-    SENTENCE (`prompt_lead`: the shot's setting + per-role part text) that PromptForge joins with the characters' descriptions and the
+    SENTENCE (`prompt_lead`: the action first, then the setting and camera, then per-role part text) that PromptForge joins with the characters' descriptions and the
     style, and the "not this" guardrails are said in words."""
     spec.pop("cfg", None)
     spec["setting"] = "none"                    # the tag setting would be repeated after the sentence; the lead already holds the scene
-    lead = [shot["setting"]] + [t for t in (shot.get("parts") or {}).values() if t]
+    # what is HAPPENING comes first (a static "two figures stand there" picture is what a prompt that leads with the location and the characters'
+    # props gives), then where and how it is framed, then the per-role part text
+    action = (shot.get("action") or "").strip().rstrip(".")
+    place = ((story.get("locations") or {}).get(shot.get("location")) or "").strip(" ,")
+    lead = ([action[:1].upper() + action[1:]] if action else []) + (["Setting: " + place] if place else []) + \
+        ([shot["camera"]] if shot.get("camera") else []) + [t for t in (shot.get("parts") or {}).values() if t]
     if len(shot["characters"]) == 1 and not shot.get("extras"):
         lead.append("only one character in the scene")           # a lone character stays alone, said in words (no negative prompt)
     if "gore" in (shot.get("negative") or "").lower():
