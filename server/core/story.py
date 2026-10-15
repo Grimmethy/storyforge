@@ -24,6 +24,9 @@ only the character's condition (a linear ramp over the ladder) changes: the stor
 `day_plan` entry can drop beats or scale durations for a day (the accelerating montage). ACT shots
 are written out explicitly and name each role's condition.
 
+An act or a shot may carry `model` (a non-empty image-model name, e.g. "krea2:krea2_turbo_int8_convrot.safetensors"): those shots render
+with that model instead of the story style's (a Krea 2 sequence inside an SDXL story; a shot's own wins over its act's).
+
 An act or a shot may carry `casts` (a list of cast ids): it exists only in those casts' films, so a sequence built for
 the goat cast need not appear in the human one. No `casts` means every cast.
 
@@ -74,6 +77,11 @@ def validate(story):
         if not isinstance(c, list) or not c or not all(isinstance(x, str) and x in (story.get("casts") or {}) for x in c):
             raise StoryError("%s: casts must be a non-empty list of cast ids (have: %s)" % (where, ", ".join(story.get("casts") or {})))
 
+    def check_model(where, item):
+        m = item.get("model")
+        if m is not None and (not isinstance(m, str) or not m.strip()):
+            raise StoryError("%s: model must be a non-empty model name" % where)
+
     def check_shot(where, shot):
         sid = str(shot.get("id") or "")
         if not SLUG_RE.match(sid):
@@ -112,6 +120,7 @@ def validate(story):
         elif scene is not None:
             raise StoryError("%s/%s: scene must be a string or an object of strings keyed by cast id" % (where, sid))
         check_casts("%s/%s" % (where, sid), shot)
+        check_model("%s/%s" % (where, sid), shot)
         if shot.get("location") and shot["location"] not in (story.get("locations") or {}):
             raise StoryError("%s/%s: unknown location %r" % (where, sid, shot["location"]))
 
@@ -140,6 +149,7 @@ def validate(story):
         if not SLUG_RE.match(str(act.get("id") or "")):
             raise StoryError("act id %r is not a valid slug" % act.get("id"))
         check_casts("act " + act["id"], act)
+        check_model("act " + act["id"], act)
         for s in act.get("shots") or []:
             check_shot("act " + act["id"], s)
     return story
@@ -184,7 +194,7 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
     scene = beat.get("scene")
     scene_id = scene.get(cast_id, "") if isinstance(scene, dict) else (scene if isinstance(scene, str) else "")
     return {"id": sid, "act": act, "day": day, "beat": beat["id"], "cast": cast_id, "characters": chars,
-            "scene": scene_id,
+            "scene": scene_id, "model": (beat.get("model") or extra.get("model") or "").strip(), "extras": bool(beat.get("extras")),
             "setting": setting, "location": beat.get("location") or "", "action": beat.get("action") or "",
             "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
@@ -246,7 +256,7 @@ def expand(story, cast_id):
                 continue
             given = s["roles"] if isinstance(s["roles"], dict) else {r: "" for r in s["roles"]}
             roles = {r: ("" if c == NO_CONDITION else c) for r, c in given.items()}
-            shots.append(_shot(story, cast_id, "%s_%s" % (act["id"], s["id"]), act["id"], 0, s, roles, {}))
+            shots.append(_shot(story, cast_id, "%s_%s" % (act["id"], s["id"]), act["id"], 0, s, roles, {"model": act.get("model")}))
     for sh in shots:
         sh["cast"] = full_id
         sh["layered"] = layered and layerable(sh)
