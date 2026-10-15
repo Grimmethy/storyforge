@@ -114,14 +114,33 @@ def spec_for(story, shot, outfit_lookup=_outfit):
         spec["negative"] = ", ".join(x for x in (spec["negative"], "multiple people, extra characters, "
                                                  "(animal on all fours:1.2), pet, companion animal, background figures") if x)
         spec["setting"] = spec["setting"] + ", solo, (only one character in the scene:1.2)"
-    if st.get("model"):
-        spec["model"] = st["model"]
+    model = shot.get("model") or st.get("model")
+    if model:
+        spec["model"] = model
+    if str(model or "").startswith("krea2:"):
+        return _krea2_spec(shot, spec)
     if shot.get("pose"):
         # ControlNet guidance: where each person stands (A left, B right = the shot's role order)
         spec["skeleton"] = {"people": poses.people(shot["pose"])}
         # per-shot override, then the story's style, then PromptForge's defaults
         spec["cn_strength"] = shot.get("cn_strength", st.get("cn_strength", 0.9))
         spec["cn_end"] = shot.get("cn_end", st.get("cn_end", 0.8))
+    return spec
+
+
+def _krea2_spec(shot, spec):
+    """A shot rendered with Krea 2 Turbo (PromptForge's `krea2:` engine). Krea 2 reads natural language, has no ControlNet and no negative
+    prompt (cfg 1, a zeroed negative), so: no skeleton and no SDXL cfg (PromptForge applies the turbo defaults), the scene goes in as a
+    SENTENCE (`prompt_lead`: the shot's setting + per-role part text) that PromptForge joins with the characters' descriptions and the
+    style, and the "not this" guardrails are said in words."""
+    spec.pop("cfg", None)
+    spec["setting"] = "none"                    # the tag setting would be repeated after the sentence; the lead already holds the scene
+    lead = [shot["setting"]] + [t for t in (shot.get("parts") or {}).values() if t]
+    if len(shot["characters"]) == 1 and not shot.get("extras"):
+        lead.append("only one character in the scene")           # a lone character stays alone, said in words (no negative prompt)
+    if "gore" in (shot.get("negative") or "").lower():
+        lead.append("a gentle, non-graphic storybook illustration, no gore")
+    spec["prompt_lead"] = ". ".join(lead)
     return spec
 
 
