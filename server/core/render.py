@@ -18,6 +18,7 @@ import os
 import urllib.error
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -84,6 +85,14 @@ def _post(path, body=None, timeout=60):
         return json.loads(r.read())
 
 
+def _post_form(path, fields, timeout=60):
+    """POST urlencoded form fields to PromptForge (its image-to-image route reads request.form); the reply is JSON."""
+    req = urllib.request.Request(PF_URL + path, data=urllib.parse.urlencode(fields).encode(),
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
 def _get(base, path, timeout=60):
     with urllib.request.urlopen(base + path, timeout=timeout) as r:
         return r.read()
@@ -128,6 +137,15 @@ def spec_for(story, shot, outfit_lookup=_outfit):
     return spec
 
 
+def _scene_sentence(story, shot):
+    """The parts of a shot's prompt sentence, in order: what is HAPPENING first (a static "two figures stand there" picture is what a prompt that
+    leads with the location and the characters' props gives), then where and how it is framed, then the per-role part text."""
+    action = (shot.get("action") or "").strip().rstrip(".")
+    place = ((story.get("locations") or {}).get(shot.get("location")) or "").strip(" ,")
+    return ([action[:1].upper() + action[1:]] if action else []) + (["Setting: " + place] if place else []) + \
+        ([shot["camera"]] if shot.get("camera") else []) + [t for t in (shot.get("parts") or {}).values() if t]
+
+
 def _krea2_spec(story, shot, spec):
     """A shot rendered with Krea 2 Turbo (PromptForge's `krea2:` engine). Krea 2 reads natural language, has no ControlNet and no negative
     prompt (cfg 1, a zeroed negative), so: no skeleton and no SDXL cfg (PromptForge applies the turbo defaults), the scene goes in as a
@@ -135,12 +153,7 @@ def _krea2_spec(story, shot, spec):
     style, and the "not this" guardrails are said in words."""
     spec.pop("cfg", None)
     spec["setting"] = "none"                    # the tag setting would be repeated after the sentence; the lead already holds the scene
-    # what is HAPPENING comes first (a static "two figures stand there" picture is what a prompt that leads with the location and the characters'
-    # props gives), then where and how it is framed, then the per-role part text
-    action = (shot.get("action") or "").strip().rstrip(".")
-    place = ((story.get("locations") or {}).get(shot.get("location")) or "").strip(" ,")
-    lead = ([action[:1].upper() + action[1:]] if action else []) + (["Setting: " + place] if place else []) + \
-        ([shot["camera"]] if shot.get("camera") else []) + [t for t in (shot.get("parts") or {}).values() if t]
+    lead = _scene_sentence(story, shot)
     if len(shot["characters"]) == 1 and not shot.get("extras"):
         lead.append("only one character in the scene")           # a lone character stays alone, said in words (no negative prompt)
     if "gore" in (shot.get("negative") or "").lower():
@@ -161,10 +174,15 @@ def _sidecar(story, shot, spec, result):
 
 def pf_generate(spec):
     """One PromptForge generation, synchronously: (png bytes, PromptForge result). Raises RuntimeError."""
-    j = _post("/api/generate", spec)
-    pid = j.get("job_id") or j.get("id")
+    return _wait_for_job(_post("/api/generate", spec))
+
+
+def _wait_for_job(accepted):
+    """Follow a PromptForge job that was just accepted (the reply of /api/generate or /api/regenerate) until it is done:
+    (png bytes, PromptForge result with `gallery_file`). Raises RuntimeError."""
+    pid = accepted.get("job_id") or accepted.get("id")
     if not pid:
-        raise RuntimeError(j.get("error") or "PromptForge did not accept the job")
+        raise RuntimeError(accepted.get("error") or "PromptForge did not accept the job")
     while True:
         r = json.loads(_get(PF_URL, "/api/job/" + pid))
         if r.get("status") == "done":
@@ -177,6 +195,39 @@ def pf_generate(spec):
         raise RuntimeError("PromptForge returned no image")
     r["gallery_file"] = name
     return _get(PF_URL, "/api/image/" + name), r
+
+
+REFERENCE_DENOISE = 0.65      # keeps the picture's likeness and layout; 0.8 to 0.9 restyles it (PromptForge's own default for /api/regenerate)
+
+
+def reference_request(story, shot):
+    """The PromptForge /api/regenerate request for a shot that starts from a reference picture: the picture (a gallery path read on
+    PromptForge's side), a natural-language prompt (the scene sentence, then the reference's own text), the shot's seed and model, the
+    denoise and, when given, the background colour for transparent pictures."""
+    ref = shot["reference"]
+    prompt = ". ".join(x for x in _scene_sentence(story, shot) + [(ref.get("prompt") or "").strip()] if x)
+    req = {"from_gallery": ref["gallery"], "prompt": prompt, "denoise": ref.get("denoise", REFERENCE_DENOISE), "seed": int(shot["seed"])}
+    model = shot.get("model") or (story.get("style") or {}).get("model")
+    if model:
+        req["model"] = model
+    if ref.get("background"):
+        req["background"] = ref["background"]
+    return req
+
+
+def pf_regenerate(request):
+    """One PromptForge image-to-image render, synchronously: (png bytes, PromptForge result). Raises RuntimeError."""
+    return _wait_for_job(_post_form("/api/regenerate", request))
+
+
+def _reference_sidecar(story, shot, request, result):
+    links = ", ".join("[[%s]]" % c["character"].replace("_", " ") for c in shot["characters"]) or "(scene only)"
+    return ("---\n" + json.dumps({"story": story["id"], "cast": shot["cast"], "shot": shot["id"], "day": shot["day"], "beat": shot["beat"],
+                                  "mode": "reference", "reference": shot["reference"], "seed": request["seed"], "model": request.get("model"),
+                                  "denoise": request["denoise"], "background": request.get("background"), "characters": shot["characters"]},
+                                 indent=2) + "\n---\n"
+            "# %s\n\nCharacters: %s\n\n## Reference\n\nPromptForge gallery picture: %s (denoise %s)\n\n## Prompt\n\n%s\n" % (
+                shot["id"], links, request["from_gallery"], request["denoise"], request["prompt"]))
 
 
 def _record(story, shot, png, sidecar_text, seed, gallery_file):
@@ -243,6 +294,10 @@ def render_shot(story, shot):
     """Render one shot synchronously; returns the sidecar path. Raises RuntimeError on failure."""
     if shot.get("scene"):
         return render_scene(story, shot)
+    if shot.get("reference"):
+        request = reference_request(story, shot)
+        png, r = pf_regenerate(request)
+        return _record(story, shot, png, _reference_sidecar(story, shot, request, r), request["seed"], r["gallery_file"])
     if shot.get("layered"):
         return render_layered(story, shot)
     spec = spec_for(story, shot)

@@ -45,10 +45,43 @@ MAX_ROLES_PER_SHOT = 2
 NO_CONDITION = "none"  # a role that has no condition ladder (the overseer): render the base look
 DEFAULT_LADDER = ["hopeful", "tired", "hollow", "bruised", "gaunt", "resolved"]
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+# a shot's `reference`: a picture in PromptForge's gallery (one folder, one image file, e.g. 2026-11/a58c15f2_0.png), so no '..' and no leading '/'
+REF_GALLERY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:png|jpg|jpeg|webp)$")
+REF_BG_RE = re.compile(r"^#?[0-9a-fA-F]{6}$")
+REF_KEYS = ("gallery", "denoise", "background", "prompt")
 
 
 class StoryError(ValueError):
     pass
+
+
+def check_reference(where, sid, shot, n_roles):
+    """A shot may start from a picture of the character: reference {gallery, denoise?, background?, prompt?} (rendered through PromptForge's
+    image-to-image instead of from a character preset). One character only, and not together with a SceneForge scene."""
+    ref = shot.get("reference")
+    if ref is None:
+        return
+    at = "%s/%s: reference" % (where, sid)
+    if not isinstance(ref, dict):
+        raise StoryError("%s must be an object {gallery, denoise, background, prompt}" % at)
+    unknown = sorted(set(ref) - set(REF_KEYS))
+    if unknown:
+        raise StoryError("%s has unknown key(s) %s (have: %s)" % (at, ", ".join(unknown), ", ".join(REF_KEYS)))
+    gallery = ref.get("gallery")
+    if not isinstance(gallery, str) or not REF_GALLERY_RE.match(gallery):
+        raise StoryError("%s.gallery must be a PromptForge gallery path like 2026-11/abcd1234_0.png (one folder, one image file)" % at)
+    denoise = ref.get("denoise")
+    if denoise is not None and (isinstance(denoise, bool) or not isinstance(denoise, (int, float)) or not 0.3 <= denoise <= 1.0):
+        raise StoryError("%s.denoise must be a number from 0.3 to 1.0" % at)
+    background = ref.get("background")
+    if background is not None and not (isinstance(background, str) and REF_BG_RE.match(background)):
+        raise StoryError("%s.background must be a colour like #f4e8cd" % at)
+    if ref.get("prompt") is not None and not isinstance(ref["prompt"], str):
+        raise StoryError("%s.prompt must be text" % at)
+    if n_roles > 1:
+        raise StoryError("%s: a reference picture shows one character, but the shot has %d roles" % (at, n_roles))
+    if shot.get("scene"):
+        raise StoryError("%s cannot be combined with scene (a scene shot is drawn by SceneForge)" % at)
 
 
 def slugify(text):
@@ -119,6 +152,7 @@ def validate(story):
                     raise StoryError("%s/%s: scene for cast %r must be a non-empty string (a SceneForge scene id)" % (where, sid, cast_id))
         elif scene is not None:
             raise StoryError("%s/%s: scene must be a string or an object of strings keyed by cast id" % (where, sid))
+        check_reference(where, sid, shot, len(names))
         check_casts("%s/%s" % (where, sid), shot)
         check_model("%s/%s" % (where, sid), shot)
         if shot.get("location") and shot["location"] not in (story.get("locations") or {}):
@@ -195,6 +229,7 @@ def _shot(story, cast_id, sid, act, day, beat, roles, extra):
     scene_id = scene.get(cast_id, "") if isinstance(scene, dict) else (scene if isinstance(scene, str) else "")
     return {"id": sid, "act": act, "day": day, "beat": beat["id"], "cast": cast_id, "characters": chars,
             "scene": scene_id, "model": (beat.get("model") or extra.get("model") or "").strip(), "extras": bool(beat.get("extras")),
+            "reference": dict(beat.get("reference") or {}),
             "setting": setting, "location": beat.get("location") or "", "action": beat.get("action") or "",
             "camera": beat.get("camera") or "", "duration_s": round(float(beat.get("duration_s", 3)) * extra.get("scale", 1.0), 2),
             "overlay": ("DAY %d" % day) if day else "", "expression": beat.get("expression") or "flat",
@@ -215,7 +250,10 @@ def split_cast(story, cast_id):
 
 
 def layerable(shot):
-    """Layers can draw a shot when every character has its own action (one character always does)."""
+    """Layers can draw a shot when every character has its own action (one character always does). A shot that starts from a reference picture
+    is drawn whole from that picture, never as layers."""
+    if shot.get("reference"):
+        return False
     roles = [c["role"] for c in shot["characters"]]
     return len(roles) <= 1 or all(r in (shot.get("parts") or {}) for r in roles)
 
