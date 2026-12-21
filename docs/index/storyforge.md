@@ -1,0 +1,16 @@
+# storyforge: repo map
+
+<!-- wiki-index:start -->
+## Areas
+
+- [[doc/index/storyforge-root|./]] -- 6 files
+- [[doc/index/storyforge-docs|Docs/]] -- 3 files
+- [[doc/index/storyforge-docs-brain-dumps|Docs/brain-dumps/]] -- 2 files
+- [[doc/index/storyforge-docs-style-test|Docs/style-test/]] -- 7 files
+- [[doc/index/storyforge-server|server/]] -- 1 file
+- [[doc/index/storyforge-server-core|server/core/]] -- 6 files
+- [[doc/index/storyforge-stories|stories/]] -- 1 file
+- [[doc/index/storyforge-test|test/]] -- 4 files
+- [[doc/index/storyforge-ui|ui/]] -- 1 file
+- [[doc/index/storyforge-web|web/]] -- 3 files
+<!-- wiki-index:end -->
