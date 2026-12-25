@@ -38,6 +38,7 @@ role of the shot is person A (left) and the second is person B (right).
 
 import hashlib
 import re
+import unicodedata
 
 from . import poses
 
@@ -85,7 +86,8 @@ def check_reference(where, sid, shot, n_roles):
 
 
 def slugify(text):
-    return re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")[:60]
+    # NFC first: a name typed as e + combining accent (NFD) must key the same as the precomposed form (NFC)
+    return re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFC", str(text or "")).lower()).strip("_")[:60]
 
 
 def validate(story):
@@ -205,7 +207,8 @@ def character_for(story, cast_id, role):
 
 def slugify_char(text):
     """CharacterForge's own slug rule (case kept): runs of non-alphanumerics become one underscore."""
-    return re.sub(r"[^A-Za-z0-9]+", "_", str(text or "")).strip("_")[:60]
+    # NFC first: the same name in NFC and NFD form must give the same CharacterForge slug
+    return re.sub(r"[^A-Za-z0-9]+", "_", unicodedata.normalize("NFC", str(text or ""))).strip("_")[:60]
 
 
 def ramp_condition(ladder, ramp, day, days):
