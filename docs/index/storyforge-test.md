@@ -7,6 +7,7 @@ Back to the [[doc/index/storyforge|repo map]].
 
 - `test/test_app.py` -- It defines five unittest test cases for a Flask app named storyforge, covering health, config, backlog, 404, and index endpoints.
 - `test/test_reference.py` -- The file contains Python unit tests validating reference picture handling in StoryForge's shot rendering pipeline.
+- `test/test_render_wait_for_job.py` -- Tests for _wait_for_job using a fake clock, fake PromptForge, and a call guard.
 - `test/test_story.py` -- It contains Python unittest test cases for story model expansion, validation, rendering, and review.
 
 ## other
