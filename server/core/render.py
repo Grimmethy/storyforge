@@ -14,6 +14,7 @@ explicit approve: `approved` is set only by a human through the API.
 
 import io
 import json
+import logging
 import os
 import urllib.error
 import threading
@@ -32,6 +33,9 @@ PF_URL = (os.environ.get("PROMPTFORGE_URL") or "http://localhost:7430").rstrip("
 CF_URL = (os.environ.get("CHARACTERFORGE_URL") or "http://localhost:7433").rstrip("/")
 SCENEFORGE_URL = (os.environ.get("SCENEFORGE_URL") or "http://localhost:7439").rstrip("/")
 STATES = ("rendered", "approved", "rejected")
+JOB_DEADLINE_S = 900          # longest a PromptForge job may stay unfinished before the wait gives up (owner to confirm)
+JOB_HEARTBEAT_S = 60          # how often a still-running job is logged at INFO
+log = logging.getLogger(__name__)
 
 _jobs = {}
 _lock = threading.Lock()
@@ -183,12 +187,21 @@ def _wait_for_job(accepted):
     pid = accepted.get("job_id") or accepted.get("id")
     if not pid:
         raise RuntimeError(accepted.get("error") or "PromptForge did not accept the job")
+    start = last_beat = time.monotonic()
+    # poll-ok: PromptForge exposes no completion event to this client (verify); loop runs only while a job is in flight; one GET per 3 s, now bounded by the deadline; pre-existing.
     while True:
         r = json.loads(_get(PF_URL, "/api/job/" + pid))
         if r.get("status") == "done":
             break
         if r.get("status") in ("error", "failed") or r.get("error"):
             raise RuntimeError(r.get("error") or "generation failed")
+        elapsed = time.monotonic() - start
+        if elapsed > JOB_DEADLINE_S:
+            log.error("PromptForge job %s not done after %.0f s (status %s)", pid, elapsed, r.get("status"))
+            raise RuntimeError("PromptForge job %s did not finish within %d s" % (pid, JOB_DEADLINE_S))
+        if time.monotonic() - last_beat >= JOB_HEARTBEAT_S:
+            log.info("PromptForge job %s still %s after %.0f s", pid, r.get("status"), elapsed)
+            last_beat = time.monotonic()
         time.sleep(3)
     name = (r.get("images") or [None])[0]
     if not name:
