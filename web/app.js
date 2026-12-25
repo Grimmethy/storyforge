@@ -37,7 +37,7 @@ async function refresh() {
     g.shots.push(s);
   }
   $('shots').innerHTML = groups.map(g => `<h2 class="group">${esc(g.key)}</h2><div class="grid">${g.shots.map(card).join('')}</div>`).join('');
-  document.querySelectorAll('[data-act]').forEach(b => b.onclick = e => { e.stopPropagation(); act(b.dataset.shot, b.dataset.act); });
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = voidPromise(e => { e.stopPropagation(); return act(b.dataset.shot, b.dataset.act); }));
   document.querySelectorAll('.img[data-view]').forEach(el => el.onclick = () => view(el.dataset.view));
 }
 function card(s) {
@@ -74,16 +74,16 @@ async function renderShots(shots, redo) {
     const bad = Object.entries(j.failed);
     if (bad.length) alert(`${bad.length} shot(s) failed. First: ${bad[0][0]}: ${bad[0][1]}\n(PromptForge and ComfyUI must be running.)`);
   } catch (e) { alert('Render failed: ' + e.message); }
-  finally { busy = false; $('renderMissing').disabled = false; $('jobstatus').textContent = ''; refresh(); }
+  finally { busy = false; $('renderMissing').disabled = false; $('jobstatus').textContent = ''; voidCall(refresh()); }
 }
 async function act(shot, action) {
   if (action === 'render') return renderShots([shot], true);
   try { await api(`/api/stories/${STORY.id}/shots/${$('cast').value}/${shot}/${action}`, {}); } catch (e) { alert(e.message); }
-  refresh();
+  await refresh();
 }
-$('renderMissing').onclick = () => renderShots(null, false);
-$('story').onchange = pickStory;
-$('cast').onchange = refresh;
+$('renderMissing').onclick = voidPromise(() => renderShots(null, false));
+$('story').onchange = voidPromise(pickStory);
+$('cast').onchange = voidPromise(refresh);
 
 async function about() {
   const [cfg, backlog] = await Promise.all([api('/api/storyforge/config'), api('/api/backlog')]);
@@ -95,4 +95,4 @@ async function about() {
   $('backlog').innerHTML = backlog.map(s => `<h3>${esc(s.section)}</h3><ul>${s.items.map(i => `<li class="${i.done ? 'done' : ''}">${i.done ? '&#9745;' : '&#9744;'} ${esc(i.text)}</li>`).join('')}</ul>`).join('') || '<span class="muted">Docs/BACKLOG.md not found.</span>';
 }
 loadStories().catch(e => { $('shots').innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
-about();
+voidCall(about());
