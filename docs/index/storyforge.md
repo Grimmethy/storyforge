@@ -15,7 +15,7 @@
 - [[doc/index/storyforge-server|server/]] -- 1 file
 - [[doc/index/storyforge-server-core|server/core/]] -- 6 files
 - [[doc/index/storyforge-stories|stories/]] -- 1 file
-- [[doc/index/storyforge-test|test/]] -- 4 files
+- [[doc/index/storyforge-test|test/]] -- 5 files
 - [[doc/index/storyforge-ui|ui/]] -- 1 file
 - [[doc/index/storyforge-web|web/]] -- 3 files
 <!-- wiki-index:end -->
