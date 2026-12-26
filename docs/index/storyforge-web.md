@@ -5,7 +5,8 @@ Back to the [[doc/index/storyforge|repo map]].
 
 ## files
 
-- `web/app.js` -- A JavaScript file defining an HTML story management interface with API calls, rendering, and approval workflows.
-- `web/index.html` -- The file defines an HTML page with header controls, a shots container, an about section, and a hidden image viewer.
+- `web/app.js` -- The file defines a client-side JavaScript application for managing story shots with rendering and approval workflows.
+- `web/async.js` -- Defines voidPromise and voidCall helpers that route promise rejections to an onError callback.
+- `web/index.html` -- HTML page for StoryForge with story/cast selects, a render button, shot list, viewer, and backlog details.
 - `web/style.css` -- CSS defining dark and light themes, layout grids, shot cards, status indicators, and a full-screen image viewer.
 <!-- wiki-index:end -->
