@@ -6,7 +6,7 @@ to a CharacterForge character (`<archetype>_<form>`, or an explicit binding) and
 ordered SHOT list with every character condition resolved.
 
     {
-      "id": "enough", "title": "...",
+      "id": "sample", "title": "...",
       "roles":   {"peasant_a": {"archetype": "Peasant_A", "label": "Peasant A"}, ...},
       "casts":   {"goat": {"form": "goat", "bindings": {}}, "human": {"form": "human"}},
       "ladder":  ["hopeful", "tired", ...],          # condition ids, mildest first (CharacterForge's)

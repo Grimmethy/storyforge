@@ -10,3 +10,10 @@ StoryImages/
 # Agent Manager pipeline runtime data: written into the active project's repo, not source.
 graphify-out/
 task-logs/
+
+# Your stories are yours: only the made-up sample is in the repo.
+stories/*
+!stories/sample.json
+Docs/brain-dumps/
+Docs/style-test/
+test/test_own_stories.py

@@ -20,7 +20,7 @@ registerPluginTabRenderer('storyforge', async function renderStoryForgeTab() {
     ok = r.ok && j.healthy !== false; why = r.ok ? 'the server did not become healthy in time' : (j.error || r.status);
   } catch (e) { why = String(e); }
   if (!ok) {
-    main.innerHTML = `<div style="padding:16px"><strong>StoryForge server did not start</strong><p>${escapeAttr(String(why))}</p><p>Start it by hand: <code>cd <repos>/storyforge &amp;&amp; ./run.sh</code></p></div>`;
+    main.innerHTML = `<div style="padding:16px"><strong>StoryForge server did not start</strong><p>${escapeAttr(String(why))}</p><p>Start it by hand: <code>./run.sh</code> in the storyforge folder</p></div>`;
     return;
   }
   main.innerHTML = `<iframe class="viz storyforge-frame" src="${escapeAttr(url)}" style="width:100%;height:calc(100vh - 120px);border:2px solid var(--border);border-radius:8px"></iframe>`;

@@ -1,4 +1,4 @@
-"""Story files: `stories/<id>.json` (tracked: stories are authored content). STORYFORGE_STORIES overrides the dir."""
+"""Story files: `stories/<id>.json` (yours stay out of git; only sample.json ships). STORYFORGE_STORIES overrides the dir."""
 
 import json
 import os
