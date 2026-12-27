@@ -28,9 +28,9 @@ class TestSlugUnicode(unittest.TestCase):
                          story.character_for(build(NFD), "goat", "r"))
 
     def test_ascii_names_keep_their_existing_keys(self):
-        self.assertEqual(story.slugify("sample character"), "barbarian_goat")
+        self.assertEqual(story.slugify("Barbarian Goat"), "barbarian_goat")
         self.assertEqual(story.slugify_char("Peasant_A goat"), "Peasant_A_goat")
-        self.assertEqual(story.slugify_char("sample character"), "Barbarian_goat")
+        self.assertEqual(story.slugify_char("Barbarian goat"), "Barbarian_goat")
 
 
 if __name__ == "__main__":

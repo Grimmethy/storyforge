@@ -1,0 +1,81 @@
+{
+  "id": "sample",
+  "title": "The Lost Kite",
+  "version": 1,
+  "roles": {
+    "hero": {
+      "archetype": "Example_Fox",
+      "label": "Hero"
+    },
+    "friend": {
+      "archetype": "Example_Owl",
+      "label": "Friend"
+    }
+  },
+  "casts": {
+    "animal": {
+      "form": "animal",
+      "bindings": {
+        "hero": "Example_Fox",
+        "friend": "Example_Owl"
+      }
+    }
+  },
+  "ladder": [
+    "hopeful",
+    "tired",
+    "worn out"
+  ],
+  "style": {
+    "style": "watercolor",
+    "cfg": 4.5
+  },
+  "locations": {
+    "hill": "a windy green hill under a wide sky",
+    "wood": "a quiet wood in the evening"
+  },
+  "loop": {
+    "days": 3,
+    "ramp": {
+      "from": "hopeful",
+      "to": "worn out"
+    },
+    "beats": [
+      {
+        "id": "search",
+        "location": "wood",
+        "action": "looking up into the branches for a lost red kite",
+        "roles": [
+          "hero"
+        ],
+        "duration_s": 4
+      },
+      {
+        "id": "rest",
+        "location": "hill",
+        "action": "sitting down side by side and sharing an apple",
+        "roles": [
+          "hero",
+          "friend"
+        ],
+        "duration_s": 3
+      }
+    ]
+  },
+  "acts": [
+    {
+      "id": "end",
+      "shots": [
+        {
+          "id": "found",
+          "location": "hill",
+          "action": "holding the red kite up into the wind, laughing",
+          "roles": {
+            "hero": "hopeful"
+          },
+          "duration_s": 4
+        }
+      ]
+    }
+  ]
+}
