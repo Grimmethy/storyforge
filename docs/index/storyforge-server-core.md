@@ -9,6 +9,6 @@ Back to the [[doc/index/storyforge|repo map]].
 - `server/core/layers.py` -- It defines functions for generating layered character sprites and backdrops, then compositing them into final images.
 - `server/core/poses.py` -- The file defines COCO-18 pose functions that generate normalized skeleton coordinates for image generation.
 - `server/core/render.py` -- The file defines rendering functions, URL constants, state management, and PromptForge API helpers.
-- `server/core/stories.py` -- It defines functions to load, save, and list story JSON files from a directory.
-- `server/core/story.py` -- The file defines a story data model with validation, slugification, and reference checking functions.
+- `server/core/stories.py` -- Provides functions to load, save, and list story JSON files from a directory, with validation and slug checking.
+- `server/core/story.py` -- The file defines a story data model with validation, constants, and regex patterns for image references.
 <!-- wiki-index:end -->

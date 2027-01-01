@@ -7,7 +7,7 @@
 
 ## Areas
 
-- [[doc/index/storyforge-root|./]] -- 6 files
+- [[doc/index/storyforge-root|./]] -- 7 files
 - [[doc/index/storyforge-docs|Docs/]] -- 3 files
 - [[doc/index/storyforge-brain-dump|brain-dump/]] -- 1 file
 - [[doc/index/storyforge-docs-agents|docs/agents/]] -- 1 file

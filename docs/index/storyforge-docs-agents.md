@@ -5,5 +5,5 @@ Back to the [[doc/index/storyforge|repo map]].
 
 ## files
 
-- `docs/agents/codebase-map.md` -- The file lists StoryForge project files across ten sections with descriptions and wiki link contexts.
+- `docs/agents/codebase-map.md` -- Maps StoryForge files to their purposes across root, Docs, server, stories, test, ui, and web directories with wiki link context.
 <!-- wiki-index:end -->
